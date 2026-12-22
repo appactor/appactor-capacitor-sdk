@@ -6,13 +6,13 @@ remote config, experiments and customer attributes.
 The plugin is a thin bridge. The work is done by the native AppActor SDKs through the same plugin layer the Flutter and
 React Native SDKs use, so every AppActor SDK behaves the same way.
 
-|                      | Version                                                     |
-| -------------------- | ----------------------------------------------------------- |
-| Capacitor            | 8 (tested with 8.5.2)                                       |
-| iOS                  | 16+ (StoreKit 2)                                            |
-| Android              | minSdk 26 (Google Play Billing)                             |
-| iOS native layer     | `AppActorPlugin` 0.0.1 (Swift Package Manager)              |
-| Android native layer | `com.appactor.sdk:appactor-plugin` 0.0.1 (Maven Central)    |
+|                      | Version                                                  |
+| -------------------- | -------------------------------------------------------- |
+| Capacitor            | 8 (tested with 8.5.2)                                    |
+| iOS                  | 16+ (StoreKit 2)                                         |
+| Android              | minSdk 26 (Google Play Billing)                          |
+| iOS native layer     | `AppActorPlugin` 0.0.1 (Swift Package Manager)           |
+| Android native layer | `com.appactor.sdk:appactor-plugin` 0.0.1 (Maven Central) |
 
 Capacitor 9 is still in alpha. This release already has the iOS 16 minimum it needs; support comes once 9 is stable.
 
