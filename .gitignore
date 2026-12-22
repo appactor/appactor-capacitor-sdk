@@ -10,8 +10,6 @@ Package.resolved
 xcuserdata/
 DerivedData/
 .swiftpm/
-Pods
-Podfile.lock
 .netrc
 
 # Android

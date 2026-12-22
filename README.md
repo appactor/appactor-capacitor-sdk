@@ -27,7 +27,7 @@ npx cap sync
 
 iOS requires a Capacitor project configured for Swift Package Manager (SPM).
 [Package.swift](Package.swift) resolves `AppActorPlugin` 0.0.1 and its `AppActor` dependency directly from GitHub.
-If migrating an existing app, remove manual AppActor entries from the Podfile and switch the iOS project to SPM before running `npx cap sync`.
+For an existing project, switch the iOS target to SPM before running `npx cap sync ios`.
 
 ## Quick start
 
