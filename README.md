@@ -11,7 +11,7 @@ React Native SDKs use, so every AppActor SDK behaves the same way.
 | Capacitor            | 8 (tested with 8.5.2)                                       |
 | iOS                  | 16+ (StoreKit 2)                                            |
 | Android              | minSdk 26 (Google Play Billing)                             |
-| iOS native layer     | `AppActorPlugin` 0.0.1 (Swift Package Manager or CocoaPods) |
+| iOS native layer     | `AppActorPlugin` 0.0.1 (Swift Package Manager)              |
 | Android native layer | `com.appactor:appactor-plugin` 0.0.1 (Maven Central)        |
 
 Capacitor 9 is still in alpha. This release already has the iOS 16 minimum it needs; support comes once 9 is stable.
@@ -25,16 +25,9 @@ npm install appactor-capacitor@0.0.1
 npx cap sync
 ```
 
-Swift Package Manager (the default for new Capacitor 8 apps) works out of the box with no `Podfile` changes:
-`AppActor` and `AppActorPlugin` (`0.0.1`) are resolved directly from GitHub via `Package.swift`.
-
-If your app still uses **CocoaPods** instead of Swift Package Manager, resolve `AppActor` and `AppActorPlugin` directly
-from GitHub in `ios/App/Podfile` (CocoaPods Trunk became read-only on December 2, 2026) before running `npx cap sync`:
-
-```ruby
-pod 'AppActor', :git => 'https://github.com/appactor/appactor-ios-sdk.git', :tag => '0.0.1'
-pod 'AppActorPlugin', :git => 'https://github.com/appactor/appactor-ios-sdk.git', :tag => '0.0.1'
-```
+iOS requires a Capacitor project configured for Swift Package Manager (SPM).
+[Package.swift](Package.swift) resolves `AppActorPlugin` 0.0.1 and its `AppActor` dependency directly from GitHub.
+If migrating an existing app, remove manual AppActor entries from the Podfile and switch the iOS project to SPM before running `npx cap sync`.
 
 ## Quick start
 

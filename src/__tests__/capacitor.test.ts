@@ -473,7 +473,6 @@ describe('AppActor Capacitor bridge', () => {
     const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
     const iosPins = [
       read('Package.swift').match(/appactor-ios-sdk\.git", exact: "([^"]+)"/)?.[1],
-      read('AppactorCapacitor.podspec').match(/'AppActorPlugin', '([^']+)'/)?.[1],
       read('README.md').match(/`AppActorPlugin` ([\d.]+)/)?.[1],
     ];
     const androidPins = [

@@ -12,8 +12,7 @@
     "dist/",
     "ios/Sources",
     "ios/Tests",
-    "Package.swift",
-    "AppactorCapacitor.podspec"
+    "Package.swift"
   ],
   "author": "AppActor <dev@appactor.com> (https://appactor.com)",
   "license": "MIT",
