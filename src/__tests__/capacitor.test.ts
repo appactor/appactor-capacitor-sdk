@@ -476,8 +476,8 @@ describe('AppActor Capacitor bridge', () => {
       read('README.md').match(/`AppActorPlugin` ([\d.]+)/)?.[1],
     ];
     const androidPins = [
-      read('android/build.gradle').match(/com\.appactor:appactor-plugin:([\d.]+)/)?.[1],
-      read('README.md').match(/`com\.appactor:appactor-plugin` ([\d.]+)/)?.[1],
+      read('android/build.gradle').match(/com\.appactor\.sdk:appactor-plugin:([\d.]+)/)?.[1],
+      read('README.md').match(/`com\.appactor\.sdk:appactor-plugin` ([\d.]+)/)?.[1],
     ];
 
     expect(new Set(iosPins).size).toBe(1);
