@@ -18,10 +18,10 @@ Capacitor 9 is still in alpha. This release already has the iOS 16 minimum it ne
 
 ## Installation
 
-> The [native Android bridge](https://central.sonatype.com/artifact/com.appactor.sdk/appactor-plugin/0.0.1) is on Maven Central. The installation command below requires a separate release on npm.
+If you use `appactor-capacitor`, uninstall it first and update your imports to `@appactor/capacitor`. The [native Android bridge](https://central.sonatype.com/artifact/com.appactor.sdk/appactor-plugin/0.0.1) is available on Maven Central.
 
 ```sh
-npm install appactor-capacitor@0.0.1
+npm install @appactor/capacitor@0.0.1
 npx cap sync
 ```
 
@@ -32,7 +32,7 @@ For an existing project, switch the iOS target to SPM before running `npx cap sy
 ## Quick start
 
 ```ts
-import { AppActor, AppActorLogLevel, AppActorOptions } from 'appactor-capacitor';
+import { AppActor, AppActorLogLevel, AppActorOptions } from '@appactor/capacitor';
 
 await AppActor.instance.configure('pk_YOUR_PUBLIC_API_KEY', {
   appUserId: 'user_123', // optional; anonymous when omitted
@@ -55,7 +55,7 @@ if (monthly) {
 Use one key per store with `AppActorPlatformKeys`; `configure` picks the one for the running platform:
 
 ```ts
-import { AppActor, AppActorPlatformKeys } from 'appactor-capacitor';
+import { AppActor, AppActorPlatformKeys } from '@appactor/capacitor';
 
 await AppActor.instance.configure(new AppActorPlatformKeys('pk_ios_…', 'pk_android_…'));
 ```
@@ -152,7 +152,7 @@ await AppActor.instance.drainReceiptQueueAndRefreshCustomer(); // explicit recei
 ## Customer attributes
 
 ```ts
-import { AppActor, AppActorAttributeValue } from 'appactor-capacitor';
+import { AppActor, AppActorAttributeValue } from '@appactor/capacitor';
 
 await AppActor.instance.setAttributes({
   favorite_category: 'watch_faces',

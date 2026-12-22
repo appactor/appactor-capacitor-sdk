@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { AppActor, AppActorError, AppActorLogLevel, AppActorOptions } from 'appactor-capacitor';
+import { AppActor, AppActorError, AppActorLogLevel, AppActorOptions } from '@appactor/capacitor';
 
 const appActor = AppActor.instance;
 const output = document.querySelector('#output');
