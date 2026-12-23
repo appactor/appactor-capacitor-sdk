@@ -21,7 +21,7 @@ Capacitor 9 is still in alpha. This release already has the iOS 16 minimum it ne
 If you use `appactor-capacitor`, uninstall it first and update your imports to `@appactor/capacitor`. The [native Android bridge](https://central.sonatype.com/artifact/com.appactor.sdk/appactor-plugin/0.0.2) is available on Maven Central.
 
 ```sh
-npm install @appactor/capacitor@0.0.1
+npm install @appactor/capacitor@0.0.2
 npx cap sync
 ```
 
