@@ -51,12 +51,10 @@ final class AppActorCapacitorPluginTests: XCTestCase {
 
     func testRemovedIntegrationCommandsResolveWithUnknownMethodError() throws {
         let removedMethods = [
-            "set_integration_identifier",
             "update_attribution",
             "set_push_token",
             "collect_iab_tcf_consent",
             "collect_attribution_from_url",
-            "collect_device_identifiers",
             "set_ad_consent",
             "enable_install_referrer"
         ]
@@ -65,6 +63,32 @@ final class AppActorCapacitorPluginTests: XCTestCase {
             let response = try execute(["method": method, "payload": "{}"])
             let error = try XCTUnwrap(decode(response)?["error"] as? [String: Any], "Expected error for \(method)")
             XCTAssertEqual(error["code"] as? Int, 1003, "Expected 1003 for \(method)")
+        }
+    }
+
+    func testIntegrationCommandsAreRegisteredAndRejectDisallowedKeys() throws {
+        let integrationMethods = [
+            "set_integration_consent",
+            "set_integration_identifier",
+            "set_integration_identifiers",
+            "clear_integration_identifier",
+            "collect_device_identifiers"
+        ]
+
+        for method in integrationMethods {
+            let response = try execute(["method": method, "payload": "{}"])
+            let error = decode(response)?["error"] as? [String: Any]
+            XCTAssertNotEqual(error?["code"] as? Int, 1003, "\(method) must be registered")
+        }
+
+        let disallowedPayloads = [
+            #"{"identifier":"gps_adid","value":"123e4567-e89b-12d3-a456-426614174000"}"#,
+            #"{"identifier":"meta_external_id","value":"srv_123"}"#
+        ]
+        for payload in disallowedPayloads {
+            let response = try execute(["method": "set_integration_identifier", "payload": payload])
+            let error = try XCTUnwrap(decode(response)?["error"] as? [String: Any], "Expected error for \(payload)")
+            XCTAssertEqual(error["code"] as? Int, 1002, "Expected 1002 for \(payload)")
         }
     }
 

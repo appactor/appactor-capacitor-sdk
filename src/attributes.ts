@@ -75,7 +75,7 @@ export function validatePhoneNumber(phoneNumber: string): void {
   }
 }
 
-function entriesFromInput<T>(input: AppActorKeyValueInput<T>, name: string): Array<readonly [string, T]> {
+export function entriesFromInput<T>(input: AppActorKeyValueInput<T>, name: string): Array<readonly [string, T]> {
   if (isIterable(input)) {
     const normalized: Array<readonly [string, T]> = [];
     let index = 0;

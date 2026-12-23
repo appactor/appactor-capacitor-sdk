@@ -1,6 +1,7 @@
 import { execute } from './bridge';
 import type {
   AppActorCancellationReason,
+  AppActorIntegrationEnvironment,
   AppActorLogLevel,
   AppActorRecurrenceMode,
   AppActorSubscriptionOfferType,
@@ -61,10 +62,23 @@ import {
 } from './internal/json';
 
 export class AppActorOptions {
-  constructor(public readonly logLevel?: AppActorLogLevel) {}
+  constructor(
+    public readonly logLevel?: AppActorLogLevel,
+    public readonly integrationEnvironment?: AppActorIntegrationEnvironment,
+  ) {}
 
   toJson(): JsonObject {
-    return this.logLevel ? { log_level: this.logLevel } : {};
+    const json: JsonObject = {};
+    if (this.logLevel) {
+      json.log_level = this.logLevel;
+    }
+    if (this.integrationEnvironment != null) {
+      if (typeof this.integrationEnvironment !== 'string') {
+        throw new Error('integrationEnvironment must be a string.');
+      }
+      json.integration_environment = this.integrationEnvironment;
+    }
+    return json;
   }
 }
 

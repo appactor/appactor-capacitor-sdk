@@ -144,6 +144,41 @@ export enum AppActorVerificationResult {
   Failed = 'failed',
 }
 
+export enum AppActorIntegrationIdentifier {
+  AppsFlyerId = 'appsflyer_id',
+  AdjustAdid = 'adjust_adid',
+  AppMetricaDeviceId = 'appmetrica_device_id',
+  SingularDeviceId = 'singular_device_id',
+  Ga4AppInstanceId = 'ga4_app_instance_id',
+  AmplitudeDeviceId = 'amplitude_device_id',
+  AppMetricaProfileId = 'appmetrica_profile_id',
+  BranchDeveloperIdentity = 'branch_developer_identity',
+  MetaFbc = 'meta_fbc',
+  MetaFbp = 'meta_fbp',
+  Ga4ClientId = 'ga4_client_id',
+  OneSignalExternalId = 'onesignal_external_id',
+  BrazeExternalId = 'braze_external_id',
+  PostHogDistinctId = 'posthog_distinct_id',
+  MixpanelDistinctId = 'mixpanel_distinct_id',
+  AmplitudeUserId = 'amplitude_user_id',
+}
+
+export enum AppActorIntegrationConsentPurpose {
+  Attribution = 'attribution',
+  Advertising = 'advertising',
+  AnalyticsIdentity = 'analytics_identity',
+}
+
+export enum AppActorIntegrationConsentDecision {
+  Granted = 'granted',
+  Denied = 'denied',
+}
+
+export enum AppActorIntegrationEnvironment {
+  Production = 'production',
+  Sandbox = 'sandbox',
+}
+
 function fromEnumValue<T extends string, F = T>(
   allowed: readonly T[],
   value: unknown,
@@ -415,4 +450,44 @@ export function appActorRecurrenceModeWireValue(value: AppActorRecurrenceMode): 
 
 export function appActorRecurrenceModeFromString(value: string): AppActorRecurrenceMode {
   return parseRecurrenceMode(value);
+}
+
+export function appActorIntegrationIdentifierWireValue(value: AppActorIntegrationIdentifier): string {
+  return value;
+}
+
+export function appActorIntegrationIdentifierFromString(
+  value: string | null | undefined,
+): AppActorIntegrationIdentifier | null {
+  return fromEnumValue(Object.values(AppActorIntegrationIdentifier), value, null);
+}
+
+export function appActorIntegrationConsentPurposeWireValue(value: AppActorIntegrationConsentPurpose): string {
+  return value;
+}
+
+export function appActorIntegrationConsentPurposeFromString(
+  value: string | null | undefined,
+): AppActorIntegrationConsentPurpose | null {
+  return fromEnumValue(Object.values(AppActorIntegrationConsentPurpose), value, null);
+}
+
+export function appActorIntegrationConsentDecisionWireValue(value: AppActorIntegrationConsentDecision): string {
+  return value;
+}
+
+export function appActorIntegrationConsentDecisionFromString(
+  value: string | null | undefined,
+): AppActorIntegrationConsentDecision | null {
+  return fromEnumValue(Object.values(AppActorIntegrationConsentDecision), value, null);
+}
+
+export function appActorIntegrationEnvironmentWireValue(value: AppActorIntegrationEnvironment): string {
+  return value;
+}
+
+export function appActorIntegrationEnvironmentFromString(
+  value: string | null | undefined,
+): AppActorIntegrationEnvironment | null {
+  return fromEnumValue(Object.values(AppActorIntegrationEnvironment), value, null);
 }
