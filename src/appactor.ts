@@ -1,5 +1,6 @@
 import type { AppActorKeyValueInput } from './attributes';
 import {
+  entriesFromInput,
   normalizeAttributeValue,
   normalizeKeyValues,
   validateCustomKey,
@@ -7,7 +8,14 @@ import {
   validatePhoneNumber,
 } from './attributes';
 import { currentPlatform, execute, isDevelopmentRuntime } from './bridge';
-import type { AppActorLogLevel, AppActorStoreCapability, AppActorSubscriptionReplacementMode } from './enums';
+import type {
+  AppActorIntegrationConsentDecision,
+  AppActorIntegrationConsentPurpose,
+  AppActorIntegrationIdentifier,
+  AppActorLogLevel,
+  AppActorStoreCapability,
+  AppActorSubscriptionReplacementMode,
+} from './enums';
 import { parseStoreCapability } from './enums';
 import { UnsupportedError } from './errors';
 import {
@@ -21,7 +29,15 @@ import {
   setSdkLogMirroring,
 } from './events';
 import type { JsonObject } from './internal/json';
-import { asBoolean, asStringArray, ensureRecord, isRecord, optionalInteger, optionalString } from './internal/json';
+import {
+  asBoolean,
+  asStringArray,
+  ensureRecord,
+  fromEntries,
+  isRecord,
+  optionalInteger,
+  optionalString,
+} from './internal/json';
 import type { AppActorOffering, AppActorPackage, AppActorPlatformKeys } from './models';
 import {
   AppActorAsaDiagnostics,
@@ -87,14 +103,26 @@ export const METHOD_NAMES = {
   setEmail: 'set_email',
   setDisplayName: 'set_display_name',
   setPhoneNumber: 'set_phone_number',
+  setIntegrationConsent: 'set_integration_consent',
+  setIntegrationIdentifier: 'set_integration_identifier',
+  setIntegrationIdentifiers: 'set_integration_identifiers',
+  clearIntegrationIdentifier: 'clear_integration_identifier',
+  collectDeviceIdentifiers: 'collect_device_identifiers',
 } as const;
 
 const APP_ACTOR_SINGLETON_GUARD = Symbol('AppActor.singleton');
 
 export type AppActorConfigureOptions = {
   appUserId?: string;
-  /** `AppActorOptions`, or a plain `{ logLevel }` object. */
-  options?: Pick<AppActorOptions, 'logLevel'>;
+  /** `AppActorOptions`, or a plain `{ logLevel, integrationEnvironment }` object. */
+  options?: Pick<AppActorOptions, 'logLevel' | 'integrationEnvironment'>;
+};
+
+export type AppActorIntegrationIdentifiersInput =
+  Partial<Record<AppActorIntegrationIdentifier, string>> | Iterable<readonly [AppActorIntegrationIdentifier, string]>;
+
+export type AppActorCollectDeviceIdentifiersOptions = {
+  idfa?: string | null;
 };
 
 export type AppActorPurchasePackageOptions = {
@@ -184,6 +212,20 @@ function normalizePlacement(placement?: string | null): string | undefined {
   return normalized;
 }
 
+function normalizeIntegrationIdentifiers(identifiers: AppActorIntegrationIdentifiersInput): JsonObject {
+  if (typeof identifiers === 'string') {
+    throw new Error('identifiers must be an object or iterable of [key, value] entries.');
+  }
+  return fromEntries(
+    entriesFromInput(identifiers as AppActorKeyValueInput<unknown>, 'identifiers').map(([key, value]) => {
+      if (typeof value !== 'string') {
+        throw new Error(`identifiers[${key}] must be a string.`);
+      }
+      return [key, value] as const;
+    }),
+  );
+}
+
 /** Base64 without a dependency; chunked because spreading a large array into `fromCharCode` overflows the stack. */
 function bytesToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
@@ -253,7 +295,7 @@ export class AppActor {
       api_key: resolveApiKey(apiKey),
       ...(options.appUserId !== undefined ? { app_user_id: options.appUserId } : {}),
       options: {
-        ...new AppActorOptions(options.options?.logLevel).toJson(),
+        ...new AppActorOptions(options.options?.logLevel, options.options?.integrationEnvironment).toJson(),
         platform_info: {
           flavor: 'capacitor',
           version: appActorCapacitorVersion,
@@ -528,6 +570,56 @@ export class AppActor {
     await this.call(METHOD_NAMES.setPhoneNumber, {
       phone_number: phoneNumber ?? null,
     });
+  }
+
+  async setIntegrationConsent(
+    purpose: AppActorIntegrationConsentPurpose,
+    decision: AppActorIntegrationConsentDecision,
+  ): Promise<void> {
+    if (typeof purpose !== 'string') {
+      throw new Error('purpose must be a string.');
+    }
+    if (typeof decision !== 'string') {
+      throw new Error('decision must be a string.');
+    }
+    await this.call(METHOD_NAMES.setIntegrationConsent, { purpose, decision });
+  }
+
+  async setIntegrationIdentifier(identifier: AppActorIntegrationIdentifier, value: string): Promise<void> {
+    if (typeof identifier !== 'string') {
+      throw new Error('identifier must be a string.');
+    }
+    if (typeof value !== 'string') {
+      throw new Error('value must be a string.');
+    }
+    await this.call(METHOD_NAMES.setIntegrationIdentifier, { identifier, value });
+  }
+
+  async setIntegrationIdentifiers(identifiers: AppActorIntegrationIdentifiersInput): Promise<void> {
+    await this.call(METHOD_NAMES.setIntegrationIdentifiers, {
+      identifiers: normalizeIntegrationIdentifiers(identifiers),
+    });
+  }
+
+  async clearIntegrationIdentifier(identifier: AppActorIntegrationIdentifier): Promise<void> {
+    if (typeof identifier !== 'string') {
+      throw new Error('identifier must be a string.');
+    }
+    await this.call(METHOD_NAMES.clearIntegrationIdentifier, { identifier });
+  }
+
+  async collectDeviceIdentifiers(options?: AppActorCollectDeviceIdentifiersOptions): Promise<void> {
+    if (options !== undefined && !isRecord(options)) {
+      throw new Error('options must be an object.');
+    }
+    const payload: JsonObject = {};
+    if (options?.idfa != null) {
+      if (typeof options.idfa !== 'string') {
+        throw new Error('options.idfa must be a string.');
+      }
+      payload.idfa = options.idfa;
+    }
+    await this.call(METHOD_NAMES.collectDeviceIdentifiers, payload);
   }
 
   async getRemoteConfigs(): Promise<AppActorRemoteConfigs> {

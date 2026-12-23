@@ -24,16 +24,23 @@ import org.junit.Test;
 public class AppActorCapacitorPluginTest {
 
     private static final List<String> REMOVED_COMMANDS = Arrays.asList(
-        "set_integration_identifier",
         "update_attribution",
         "set_push_token",
         "collect_iab_tcf_consent",
         "collect_attribution_from_url",
-        "collect_device_identifiers",
         "set_ad_consent",
         "enable_install_referrer"
     );
 
+    private static final List<String> INTEGRATION_COMMANDS = Arrays.asList(
+        "set_integration_consent",
+        "set_integration_identifier",
+        "set_integration_identifiers",
+        "clear_integration_identifier",
+        "collect_device_identifiers"
+    );
+
+    private static final Pattern CODE_1002 = Pattern.compile("\"code\"\\s*:\\s*1002");
     private static final Pattern CODE_1003 = Pattern.compile("\"code\"\\s*:\\s*1003");
 
     @Test
@@ -90,6 +97,45 @@ public class AppActorCapacitorPluginTest {
             assertFalse(
                 "Unexpected success envelope for " + method + ", got: " + plugin.lastResponse,
                 plugin.lastResponse.contains("\"success\"")
+            );
+        }
+    }
+
+    @Test
+    public void executeDispatchesIntegrationCommandsAndRejectsDisallowedKeys() {
+        RecordingPlugin plugin = new RecordingPlugin();
+        List<String> registered = AppActorPlugin.INSTANCE.getRegisteredMethods();
+
+        for (String method : INTEGRATION_COMMANDS) {
+            assertTrue("Integration method must be registered: " + method, registered.contains(method));
+            plugin.lastResponse = null;
+            StubPluginCall call = new StubPluginCall(method, "{}");
+
+            plugin.execute(call);
+
+            assertNull("Integration method must resolve with envelope: " + method, call.rejectedMessage);
+            assertNotNull("Expected JSON envelope for " + method, plugin.lastResponse);
+            assertFalse(
+                "Integration method must not return 1003 for " + method + ", got: " + plugin.lastResponse,
+                CODE_1003.matcher(plugin.lastResponse).find()
+            );
+        }
+
+        List<String> disallowedPayloads = Arrays.asList(
+            "{\"identifier\":\"gps_adid\",\"value\":\"123e4567-e89b-12d3-a456-426614174000\"}",
+            "{\"identifier\":\"meta_external_id\",\"value\":\"srv_123\"}"
+        );
+        for (String payload : disallowedPayloads) {
+            plugin.lastResponse = null;
+            StubPluginCall call = new StubPluginCall("set_integration_identifier", payload);
+
+            plugin.execute(call);
+
+            assertNull(call.rejectedMessage);
+            assertNotNull(plugin.lastResponse);
+            assertTrue(
+                "Expected code 1002 for " + payload + ", got: " + plugin.lastResponse,
+                CODE_1002.matcher(plugin.lastResponse).find()
             );
         }
     }
