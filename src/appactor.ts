@@ -29,15 +29,7 @@ import {
   setSdkLogMirroring,
 } from './events';
 import type { JsonObject } from './internal/json';
-import {
-  asBoolean,
-  asStringArray,
-  ensureRecord,
-  fromEntries,
-  isRecord,
-  optionalInteger,
-  optionalString,
-} from './internal/json';
+import { asBoolean, asStringArray, ensureRecord, isRecord, optionalInteger, optionalString } from './internal/json';
 import type { AppActorOffering, AppActorPackage, AppActorPlatformKeys } from './models';
 import {
   AppActorAsaDiagnostics,
@@ -216,14 +208,20 @@ function normalizeIntegrationIdentifiers(identifiers: AppActorIntegrationIdentif
   if (typeof identifiers === 'string') {
     throw new Error('identifiers must be an object or iterable of [key, value] entries.');
   }
-  return fromEntries(
-    entriesFromInput(identifiers as AppActorKeyValueInput<unknown>, 'identifiers').map(([key, value]) => {
-      if (typeof value !== 'string') {
-        throw new Error(`identifiers[${key}] must be a string.`);
+  const record: Record<string, string> = {};
+  for (const [key, value] of entriesFromInput(identifiers as AppActorKeyValueInput<unknown>, 'identifiers')) {
+    if (typeof value !== 'string') {
+      throw new Error(`identifiers[${key}] must be a string.`);
+    }
+    if (Object.prototype.hasOwnProperty.call(record, key)) {
+      if (record[key] !== value) {
+        throw new Error(`Conflicting values for integration identifier "${key}".`);
       }
-      return [key, value] as const;
-    }),
-  );
+      continue;
+    }
+    Object.defineProperty(record, key, { value, enumerable: true, writable: true, configurable: true });
+  }
+  return record;
 }
 
 /** Base64 without a dependency; chunked because spreading a large array into `fromCharCode` overflows the stack. */

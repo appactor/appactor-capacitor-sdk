@@ -2707,6 +2707,30 @@ describe('AppActor Capacitor', () => {
       expect(mockExecute).not.toHaveBeenCalled();
     });
 
+    it('rejects conflicting duplicate integration identifier tuple entries before crossing the bridge', async () => {
+      await expect(
+        AppActor.instance.setIntegrationIdentifiers([
+          [AppActorIntegrationIdentifier.AppsFlyerId, 'af_1'],
+          [AppActorIntegrationIdentifier.AppsFlyerId, 'af_2'],
+        ]),
+      ).rejects.toThrow('Conflicting values for integration identifier "appsflyer_id".');
+
+      expect(mockExecute).not.toHaveBeenCalled();
+    });
+
+    it('coalesces identical duplicate integration identifier tuple entries', async () => {
+      await AppActor.instance.setIntegrationIdentifiers([
+        [AppActorIntegrationIdentifier.AppsFlyerId, 'af_1'],
+        [AppActorIntegrationIdentifier.AppsFlyerId, 'af_1'],
+      ]);
+
+      expect(mockExecute).toHaveBeenCalledTimes(1);
+      expect(mockExecute).toHaveBeenCalledWith(
+        'set_integration_identifiers',
+        JSON.stringify({ identifiers: { appsflyer_id: 'af_1' } }),
+      );
+    });
+
     it('forwards consent, identifier, clear, and device collection calls without allowlist duplication', async () => {
       await AppActor.instance.setIntegrationConsent(
         'unknown_purpose' as AppActorIntegrationConsentPurpose,
