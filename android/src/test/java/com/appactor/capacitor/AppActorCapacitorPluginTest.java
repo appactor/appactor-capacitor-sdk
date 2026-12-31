@@ -221,7 +221,7 @@ public class AppActorCapacitorPluginTest {
         assertEquals(0, owner.forwardedEvents.size());
         assertEquals(2, other.forwardedEvents.size());
 
-        // Owner unregister clears ownership so subsequent action callbacks are dropped.
+        // After unregister, native receives unavailable and the old owner receives no more events.
         StubPluginCall ownerUnregister = new StubPluginCall("unregister_screen_action", "{\"name\":\"open_help\"}");
         other.execute(ownerUnregister);
         AppActorCapacitorPlugin.fanOutUiEvent(
@@ -229,6 +229,41 @@ public class AppActorCapacitorPluginTest {
             "{\"call_id\":\"c_3\",\"name\":\"open_help\"}"
         );
         assertEquals(2, other.forwardedEvents.size());
+    }
+
+    @Test
+    public void screenCallbacksAreReleasedOnlyByTheirOwnerOnReloadRemoveAllAndDestroy() {
+        RecordingPlugin owner = new RecordingPlugin();
+        RecordingPlugin other = new RecordingPlugin();
+        for (int i = 0; i < 3; i++) {
+            owner.forwardedEvents.clear();
+            owner.execute(new StubPluginCall("register_screen_action", "{\"name\":\"help\"}"));
+            owner.execute(new StubPluginCall("set_url_opener_enabled", "{\"enabled\":true}"));
+            other.removeAllListeners();
+            requestScreenCallbacks();
+            assertEquals(2, owner.forwardedEvents.size());
+
+            if (i == 0) {
+                owner.removeAllListeners();
+            } else if (i == 1) {
+                StubPluginCall call = new StubPluginCall(null, "{}");
+                owner.removeAllListeners(call);
+                assertTrue(call.resolved);
+            } else {
+                owner.handleOnDestroy();
+            }
+            requestScreenCallbacks();
+            assertEquals(2, owner.forwardedEvents.size());
+            assertTrue(other.forwardedEvents.isEmpty());
+        }
+    }
+
+    private static void requestScreenCallbacks() {
+        AppActorCapacitorPlugin.fanOutUiEvent(
+            "screen_action_requested",
+            "{\"call_id\":\"c_1\",\"action_id\":\"a_1\",\"name\":\"help\"}"
+        );
+        AppActorCapacitorPlugin.fanOutUiEvent("screen_url_open_requested", "{\"call_id\":\"u_1\",\"url\":\"app://help\"}");
     }
 
     @Test
