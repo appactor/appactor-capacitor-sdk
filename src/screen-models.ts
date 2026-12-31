@@ -148,6 +148,7 @@ export interface AppActorScreenRestoreOutcome {
   readonly outcome: AppActorScreenRestoreOutcomeType;
   readonly activeEntitlementCount: number | null;
   readonly activeEntitlementKeys: readonly string[] | null;
+  readonly code: string | null;
   readonly message: string | null;
 }
 
@@ -195,6 +196,7 @@ export class AppActorScreenEvent {
           outcome,
           activeEntitlementCount: optionalInteger(json.active_entitlement_count, 'active_entitlement_count') ?? null,
           activeEntitlementKeys: nullableStringArray(json.active_entitlement_keys, 'active_entitlement_keys'),
+          code: optionalString(json.code, 'code') ?? null,
           message: optionalString(json.message, 'message') ?? null,
         });
       }
