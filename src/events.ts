@@ -2,6 +2,7 @@ import type { PluginListenerHandle } from '@capacitor/core';
 
 import { addNativeListener, isDevelopmentRuntime } from './bridge';
 import type { NativeEventEnvelope } from './definitions';
+import { AppActorError } from './errors';
 import type { JsonObject } from './internal/json';
 import { asString, isRecord } from './internal/json';
 
@@ -54,12 +55,14 @@ function register(eventName: string, receive: Receiver): void {
   void startRegistration(eventName, receive);
 }
 
-/**
- * Ensures the native listener for `eventName` has finished registering before a native command
- * that may emit it runs. Returns `false` when registration fails (for example on the web).
- */
-export async function ensureEventRegistered(eventName: string, receive: Receiver = dispatch): Promise<boolean> {
-  return (await startRegistration(eventName, receive)) != null;
+/** Rejects before a native command can run without its required listener. */
+export async function ensureEventRegistered(eventName: string): Promise<void> {
+  if (!(await startRegistration(eventName, dispatch))) {
+    throw new AppActorError({
+      code: AppActorError.codeNativeBridge,
+      message: `Failed to register the native "${eventName}" listener.`,
+    });
+  }
 }
 
 function unregister(eventName: string): void {

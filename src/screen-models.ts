@@ -2,6 +2,7 @@ import type { JsonObject } from './internal/json';
 import {
   asBoolean,
   asStringArray,
+  isRecord,
   optionalInteger,
   optionalString,
   optionalStringArray,
@@ -50,6 +51,7 @@ export enum AppActorScreenEventType {
   Dismissed = 'dismissed',
   Purchase = 'purchase',
   Restore = 'restore',
+  AnswersCollected = 'answers_collected',
   CustomAction = 'custom_action',
   CustomActionCompleted = 'custom_action_completed',
   CustomActionFailed = 'custom_action_failed',
@@ -67,6 +69,7 @@ const EVENT_TYPE_MAP: Record<string, AppActorScreenEventType> = {
   dismissed: AppActorScreenEventType.Dismissed,
   purchase: AppActorScreenEventType.Purchase,
   restore: AppActorScreenEventType.Restore,
+  answers_collected: AppActorScreenEventType.AnswersCollected,
   custom_action: AppActorScreenEventType.CustomAction,
   custom_action_completed: AppActorScreenEventType.CustomActionCompleted,
   custom_action_failed: AppActorScreenEventType.CustomActionFailed,
@@ -164,6 +167,7 @@ export class AppActorScreenEvent {
     readonly message?: string,
     readonly flowId?: string,
     readonly payload?: string,
+    readonly answers?: Record<string, unknown>,
   ) {}
 
   static fromJson(json: JsonObject): AppActorScreenEvent {
@@ -200,6 +204,19 @@ export class AppActorScreenEvent {
           message: optionalString(json.message, 'message') ?? null,
         });
       }
+      case AppActorScreenEventType.AnswersCollected:
+        return new AppActorScreenEvent(
+          presentationId,
+          type,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          isRecord(json.answers) ? json.answers : undefined,
+        );
       case AppActorScreenEventType.CustomAction:
         return new AppActorScreenEvent(
           presentationId,
@@ -255,6 +272,7 @@ export interface AppActorScreenActionContext {
   readonly name: string;
   readonly screenId: string | null;
   readonly params: JsonObject;
+  readonly answers: Record<string, unknown>;
   readonly payload: string | null;
 }
 
