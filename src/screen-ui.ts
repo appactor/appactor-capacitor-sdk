@@ -4,7 +4,7 @@ import { bytesToBase64, execute, isDevelopmentRuntime } from './bridge';
 import type { AppActorEventSubscription } from './events';
 import { AppActorEventStream, SDK_EVENTS, ensureEventRegistered, subscribe } from './events';
 import type { JsonObject } from './internal/json';
-import { asBoolean, fromEntries, isRecord, optionalString, requireString } from './internal/json';
+import { asBoolean, ensureRecord, fromEntries, isRecord, optionalString, requireString } from './internal/json';
 import type {
   AppActorScreenActionContext,
   AppActorScreenActionHandler,
@@ -297,17 +297,17 @@ export class AppActorUI {
     });
   }
 
-  /** Dismisses the active screen presentation, returning `false` if none is tracked or dismissal fails. */
+  /** Dismisses the active native screen, even if the WebView has lost its presentation ID. */
   async dismiss(): Promise<boolean> {
-    if (this.presentations.size === 0) {
-      return false;
-    }
     const ids = Array.from(this.presentations.keys());
-    const presentationId = ids[ids.length - 1];
-    const payload: JsonObject = presentationId !== undefined ? { presentation_id: presentationId } : {};
+    return this.requestDismiss(ids[ids.length - 1]);
+  }
+
+  private async requestDismiss(presentationId?: string): Promise<boolean> {
+    const payload = presentationId !== undefined ? { presentation_id: presentationId } : {};
     try {
       const response = await execute(UI_METHOD_NAMES.dismissScreen, payload);
-      return asBoolean(response.dismissed) === true;
+      return response.dismissed === true;
     } catch {
       return false;
     }
@@ -401,14 +401,15 @@ export class AppActorUI {
     payload: JsonObject,
     metadata: PresentMetadata,
   ): Promise<void> {
-    await this.ensureScreenEventReady();
+    this.ensureScreenEventSubscribed();
+    await ensureEventRegistered(SDK_EVENTS.screenEvent);
     const generation = this.presentationGeneration;
     this.pendingPresentations += 1;
     try {
       const response = await execute(method, payload);
       const presentationId = requireString(response.presentation_id, 'presentation_id');
       if (generation !== this.presentationGeneration) {
-        void execute(UI_METHOD_NAMES.dismissScreen, { presentation_id: presentationId }).catch(() => undefined);
+        void this.requestDismiss(presentationId);
         return;
       }
       this.presentations.set(presentationId, {
@@ -438,19 +439,14 @@ export class AppActorUI {
     });
   }
 
-  private async ensureScreenEventReady(): Promise<boolean> {
-    this.ensureScreenEventSubscribed();
-    return ensureEventRegistered(SDK_EVENTS.screenEvent);
-  }
-
-  private async ensureActionListenerReady(): Promise<boolean> {
+  private ensureActionListenerReady(): Promise<void> {
     this.actionSubscription ??= subscribe(SDK_EVENTS.screenActionRequested, (payload) => {
       void this.handleActionRequested(payload);
     });
     return ensureEventRegistered(SDK_EVENTS.screenActionRequested);
   }
 
-  private async ensureUrlListenerReady(): Promise<boolean> {
+  private ensureUrlListenerReady(): Promise<void> {
     this.urlSubscription ??= subscribe(SDK_EVENTS.screenUrlOpenRequested, (payload) => {
       void this.handleUrlOpenRequested(payload);
     });
@@ -554,7 +550,11 @@ export class AppActorUI {
       shouldAutoDismiss(event)
     ) {
       entry.autoDismissRequested = true;
-      void execute(UI_METHOD_NAMES.dismissScreen, { presentation_id: presentationId }).catch(() => undefined);
+      void this.requestDismiss(presentationId).then((dismissed) => {
+        if (!dismissed && this.presentations.get(presentationId) === entry) {
+          entry.autoDismissRequested = false;
+        }
+      });
     }
   }
 
@@ -588,7 +588,8 @@ export class AppActorUI {
       actionId: actionId ?? '',
       name,
       screenId,
-      params: isRecord(payload.params) ? payload.params : {},
+      params: ensureRecord(payload.params),
+      answers: ensureRecord(payload.answers),
       payload: rawPayload,
     };
 
