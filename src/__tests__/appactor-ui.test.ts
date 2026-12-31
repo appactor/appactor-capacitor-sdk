@@ -185,15 +185,56 @@ describe('AppActorUI Capacitor bridge', () => {
     expect(order).toEqual(['execute:present_preview']);
   });
 
-  it('does not permanently cache a rejected listener registration', async () => {
+  it('blocks presentation on listener failure and retries registration on the next call', async () => {
     mocks.addListener.mockRejectedValueOnce(new Error('transient failure'));
     mocks.execute.mockResolvedValue(success({ presentation_id: 'p_1' }));
-    const { AppActorUI } = await loadSdk();
+    const { AppActorUI, AppActorError } = await loadSdk();
 
-    await AppActorUI.instance.presentPlacement('paywall');
+    await expect(AppActorUI.instance.presentPlacement('paywall')).rejects.toMatchObject({
+      code: AppActorError.codeNativeBridge,
+      message: expect.stringContaining('screen_event'),
+    });
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(AppActorUI.instance.isPresenting).toBe(false);
+
     await AppActorUI.instance.presentPreview('tok_1');
-
     expect(mocks.addListener).toHaveBeenCalledTimes(2);
+    expect(AppActorUI.instance.isPresenting).toBe(true);
+  });
+
+  it('does not enable native actions or URL handling without their listeners', async () => {
+    const { AppActorUI, AppActorError } = await loadSdk();
+    mocks.addListener.mockRejectedValue(new Error('registration failed'));
+
+    await expect(AppActorUI.instance.registerScreenAction('help', () => ({ status: 'completed' }))).rejects.toThrow(
+      AppActorError,
+    );
+    await expect(AppActorUI.instance.registerUrlOpener(() => true)).rejects.toThrow(AppActorError);
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('passes collected answers through screen events and action contexts', async () => {
+    const { AppActorUI, AppActorScreenEventType } = await loadSdk();
+    const answers = { interests: ['music', 'travel'], reminders: false };
+    const onEvent = vi.fn();
+    AppActorUI.instance.onScreenEvent.listen(onEvent);
+    emitNativeEvent({
+      name: 'screen_event',
+      json: JSON.stringify({ presentation_id: 'p_1', type: 'answers_collected', answers }),
+    });
+    expect(onEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: AppActorScreenEventType.AnswersCollected, answers }),
+    );
+
+    const handler = vi.fn<Sdk.AppActorScreenActionHandler>(() => ({ status: 'completed' }));
+    await AppActorUI.instance.registerScreenAction('save', handler);
+    for (const value of [answers, undefined]) {
+      emitNativeEvent({
+        name: 'screen_action_requested',
+        json: JSON.stringify({ call_id: 'c_1', name: 'save', answers: value }),
+      });
+      expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ answers: value ?? {} }));
+    }
   });
 
   it('encodes fallback screens as base64 and validates configure inputs', async () => {
@@ -658,7 +699,17 @@ describe('AppActorUI Capacitor bridge', () => {
     expect(AppActorUI.instance.isPresenting).toBe(false);
   });
 
-  it('dismiss() returns false when idle or failing, and keeps tracking until native emits dismissed', async () => {
+  it('dismiss() asks native for the active screen after a WebView reload', async () => {
+    const { AppActorUI } = await loadSdk();
+    mocks.execute
+      .mockResolvedValueOnce(success({ dismissed: true }))
+      .mockResolvedValueOnce(success({ dismissed: false }));
+    await expect(AppActorUI.instance.dismiss()).resolves.toBe(true);
+    expect(mocks.execute).toHaveBeenCalledWith('dismiss_screen', '{}');
+    await expect(AppActorUI.instance.dismiss()).resolves.toBe(false);
+  });
+
+  it('dismiss() returns false on failure and keeps tracking until native emits dismissed', async () => {
     const { AppActorUI } = await loadSdk();
     mocks.execute.mockImplementation(async (method) => {
       if (method === 'present_placement') {
@@ -669,10 +720,6 @@ describe('AppActorUI Capacitor bridge', () => {
       }
       return success(true);
     });
-
-    // Idle dismiss returns false without calling native.
-    await expect(AppActorUI.instance.dismiss()).resolves.toBe(false);
-    expect(mocks.execute).not.toHaveBeenCalled();
 
     const received: string[] = [];
     AppActorUI.instance.onEvent = (placementKey, event) => {
@@ -699,6 +746,27 @@ describe('AppActorUI Capacitor bridge', () => {
     emitNativeEvent({ name: 'screen_event', json: JSON.stringify({ presentation_id: 'p_1', type: 'dismissed' }) });
     expect(AppActorUI.instance.isPresenting).toBe(false);
     expect(received).toEqual(['local:dismissed', 'global:paywall:dismissed']);
+  });
+
+  it('retries auto-dismiss after errors and negative responses until native accepts', async () => {
+    const { AppActorUI } = await loadSdk();
+    mocks.execute.mockResolvedValueOnce(success({ presentation_id: 'p_1' }));
+    await AppActorUI.instance.presentPlacement('paywall');
+    mocks.execute
+      .mockClear()
+      .mockRejectedValueOnce(new Error('bridge error'))
+      .mockResolvedValueOnce(success({ dismissed: false }))
+      .mockResolvedValue(success({ dismissed: true }));
+
+    for (const attempts of [1, 2, 3, 3]) {
+      emitNativeEvent({
+        name: 'screen_event',
+        json: JSON.stringify({ presentation_id: 'p_1', type: 'purchase', outcome: 'success' }),
+      });
+      await settle();
+      expect(mocks.execute).toHaveBeenCalledTimes(attempts);
+      expect(mocks.execute).toHaveBeenLastCalledWith('dismiss_screen', JSON.stringify({ presentation_id: 'p_1' }));
+    }
   });
 
   it('auto-dismisses after event delivery for qualifying purchase and restore outcomes when dismissOnPurchase is true', async () => {

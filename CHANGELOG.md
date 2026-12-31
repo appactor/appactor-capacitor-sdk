@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.12
+
+- Screen presentation, custom action registration, and URL opener registration now throw `AppActorError` if the required native listener cannot register.
+- Added `AppActorScreenEventType.AnswersCollected` (`answers_collected`) and exposed `answers` on screen events and custom action contexts.
+- Failed automatic dismissals can retry on the next qualifying purchase or restore. After a WebView reload, `dismiss()` can close the active native screen without a tracked presentation ID.
+- Updated the native dependencies to iOS `AppActorPlugin` `0.1.17` and Android `com.appactor.sdk:appactor-plugin:0.1.16`.
+
 ## 0.1.9
 
 - Updated native pins: iOS `AppActorPlugin` `0.1.14` (GitHub SPM) and Android `com.appactor.sdk:appactor-plugin:0.1.13` (Maven Central), with native SDK stabilization and 2-phase priority-lane media preloading with URL-level image in-flight coalescing.
