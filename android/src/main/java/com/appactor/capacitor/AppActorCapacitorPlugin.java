@@ -46,7 +46,6 @@ public class AppActorCapacitorPlugin extends Plugin {
     private static final String NO_IDENTITY_TOKEN_LISTENER_ERROR = "No identity token listener is attached";
     private static final String EVENT_IDENTITY_TOKEN_REQUESTED = "identity_token_requested";
     private static final String EVENT_SCREEN_ACTION_REQUESTED = "screen_action_requested";
-    private static final String EVENT_SCREEN_PERMISSION_REQUESTED = "screen_permission_requested";
     private static final String EVENT_SCREEN_URL_OPEN_REQUESTED = "screen_url_open_requested";
 
     /** The UI bridge methods handled by {@code AppActorUIPlugin}. */
@@ -63,8 +62,6 @@ public class AppActorCapacitorPlugin extends Plugin {
                 "register_screen_action",
                 "unregister_screen_action",
                 "complete_screen_action",
-                "set_permission_handler_enabled",
-                "complete_permission_request",
                 "set_url_opener_enabled",
                 "complete_url_open",
                 "recover_presentation"
@@ -78,9 +75,11 @@ public class AppActorCapacitorPlugin extends Plugin {
     );
 
     private static final Map<String, WeakReference<AppActorCapacitorPlugin>> ACTION_OWNERS = new HashMap<>();
-    private static WeakReference<AppActorCapacitorPlugin> permissionOwner;
     private static WeakReference<AppActorCapacitorPlugin> urlOpenerOwner;
     private static WeakReference<AppActorCapacitorPlugin> identityTokenProviderOwner;
+
+    // Bridge.reset() can run while registration calls from the old page are queued on the main thread.
+    private volatile long listenerGeneration;
 
     interface IdentityTokenFailureHandler {
         void fail(String callId, String error);
@@ -97,7 +96,6 @@ public class AppActorCapacitorPlugin extends Plugin {
     private enum ClaimKind {
         NONE,
         ACTION,
-        PERMISSION,
         URL_OPENER,
         IDENTITY_TOKEN_PROVIDER
     }
@@ -143,51 +141,29 @@ public class AppActorCapacitorPlugin extends Plugin {
     }
 
     static void fanOutUiEvent(String eventName, String json) {
+        AppActorCapacitorPlugin target;
         if (EVENT_SCREEN_ACTION_REQUESTED.equals(eventName)) {
             JSONObject obj = parseJsonObject(json);
             String name = obj != null ? trimmedNonBlankString(obj, "name") : null;
-            if (name == null) {
-                return;
-            }
-            AppActorCapacitorPlugin target;
             synchronized (PLUGINS) {
                 target = liveOwnerLocked(ACTION_OWNERS.get(name));
-                if (target == null) {
-                    ACTION_OWNERS.remove(name);
-                    return;
-                }
             }
-            target.forward(eventName, json);
-            return;
-        }
-        if (EVENT_SCREEN_PERMISSION_REQUESTED.equals(eventName)) {
-            AppActorCapacitorPlugin target;
-            synchronized (PLUGINS) {
-                target = liveOwnerLocked(permissionOwner);
-                if (target == null) {
-                    permissionOwner = null;
-                    return;
-                }
-            }
-            target.forward(eventName, json);
-            return;
-        }
-        if (EVENT_SCREEN_URL_OPEN_REQUESTED.equals(eventName)) {
-            AppActorCapacitorPlugin target;
+        } else if (EVENT_SCREEN_URL_OPEN_REQUESTED.equals(eventName)) {
             synchronized (PLUGINS) {
                 target = liveOwnerLocked(urlOpenerOwner);
-                if (target == null) {
-                    urlOpenerOwner = null;
-                    return;
-                }
             }
-            target.forward(eventName, json);
+        } else {
+            fanOutEvent(eventName, json);
             return;
         }
-        fanOutEvent(eventName, json);
+        if (target == null) {
+            failUiRequest(eventName, json);
+            return;
+        }
+        target.forward(eventName, json);
     }
 
-    private OwnershipDecision prepareOwnershipCall(String method, String payload) {
+    private OwnershipDecision prepareOwnershipCall(String method, String payload, long generation) {
         if ("register_screen_action".equals(method)) {
             JSONObject obj = parseJsonObject(payload);
             String name = obj != null ? trimmedNonBlankString(obj, "name") : null;
@@ -195,6 +171,9 @@ public class AppActorCapacitorPlugin extends Plugin {
                 return OwnershipDecision.FORWARD;
             }
             synchronized (PLUGINS) {
+                if (generation != listenerGeneration) {
+                    return OwnershipDecision.SHORT_CIRCUIT;
+                }
                 ACTION_OWNERS.put(name, new WeakReference<>(this));
             }
             return new OwnershipDecision(false, ClaimKind.ACTION, name);
@@ -206,30 +185,14 @@ public class AppActorCapacitorPlugin extends Plugin {
                 return OwnershipDecision.FORWARD;
             }
             synchronized (PLUGINS) {
+                if (generation != listenerGeneration) {
+                    return OwnershipDecision.SHORT_CIRCUIT;
+                }
                 AppActorCapacitorPlugin owner = liveOwnerLocked(ACTION_OWNERS.get(name));
                 if (owner != null && owner != this) {
                     return OwnershipDecision.SHORT_CIRCUIT;
                 }
                 ACTION_OWNERS.remove(name);
-            }
-            return OwnershipDecision.FORWARD;
-        }
-        if ("set_permission_handler_enabled".equals(method)) {
-            JSONObject obj = parseJsonObject(payload);
-            Boolean enabled = obj != null ? strictBoolean(obj, "enabled") : null;
-            if (enabled == null) {
-                return OwnershipDecision.FORWARD;
-            }
-            synchronized (PLUGINS) {
-                if (enabled) {
-                    permissionOwner = new WeakReference<>(this);
-                    return new OwnershipDecision(false, ClaimKind.PERMISSION, null);
-                }
-                AppActorCapacitorPlugin owner = liveOwnerLocked(permissionOwner);
-                if (owner != null && owner != this) {
-                    return OwnershipDecision.SHORT_CIRCUIT;
-                }
-                permissionOwner = null;
             }
             return OwnershipDecision.FORWARD;
         }
@@ -240,6 +203,9 @@ public class AppActorCapacitorPlugin extends Plugin {
                 return OwnershipDecision.FORWARD;
             }
             synchronized (PLUGINS) {
+                if (generation != listenerGeneration) {
+                    return OwnershipDecision.SHORT_CIRCUIT;
+                }
                 if (enabled) {
                     urlOpenerOwner = new WeakReference<>(this);
                     return new OwnershipDecision(false, ClaimKind.URL_OPENER, null);
@@ -259,6 +225,9 @@ public class AppActorCapacitorPlugin extends Plugin {
                 return OwnershipDecision.FORWARD;
             }
             synchronized (PLUGINS) {
+                if (generation != listenerGeneration) {
+                    return OwnershipDecision.SHORT_CIRCUIT;
+                }
                 if (enabled) {
                     identityTokenProviderOwner = new WeakReference<>(this);
                     return new OwnershipDecision(false, ClaimKind.IDENTITY_TOKEN_PROVIDER, null);
@@ -283,10 +252,6 @@ public class AppActorCapacitorPlugin extends Plugin {
                 if (liveOwnerLocked(ACTION_OWNERS.get(decision.actionName)) == this) {
                     ACTION_OWNERS.remove(decision.actionName);
                 }
-            } else if (decision.claimKind == ClaimKind.PERMISSION) {
-                if (liveOwnerLocked(permissionOwner) == this) {
-                    permissionOwner = null;
-                }
             } else if (decision.claimKind == ClaimKind.URL_OPENER) {
                 if (liveOwnerLocked(urlOpenerOwner) == this) {
                     urlOpenerOwner = null;
@@ -299,31 +264,62 @@ public class AppActorCapacitorPlugin extends Plugin {
         }
     }
 
-    private static boolean clearOwnership(AppActorCapacitorPlugin plugin) {
-        boolean releasedIdentityTokenProvider = false;
+    private void releaseCallbacks() {
+        List<String> names = new ArrayList<>();
+        boolean disableUrl;
+        boolean disableIdentity;
         synchronized (PLUGINS) {
+            listenerGeneration++;
             Iterator<Map.Entry<String, WeakReference<AppActorCapacitorPlugin>>> it = ACTION_OWNERS.entrySet().iterator();
             while (it.hasNext()) {
-                AppActorCapacitorPlugin owner = it.next().getValue().get();
-                if (owner == null || owner == plugin) {
+                Map.Entry<String, WeakReference<AppActorCapacitorPlugin>> entry = it.next();
+                AppActorCapacitorPlugin owner = entry.getValue().get();
+                if (owner == null || owner == this) {
+                    names.add(entry.getKey());
                     it.remove();
                 }
             }
-            AppActorCapacitorPlugin currentPermission = liveOwnerLocked(permissionOwner);
-            if (currentPermission == null || currentPermission == plugin) {
-                permissionOwner = null;
-            }
-            AppActorCapacitorPlugin currentUrlOpener = liveOwnerLocked(urlOpenerOwner);
-            if (currentUrlOpener == null || currentUrlOpener == plugin) {
+            AppActorCapacitorPlugin urlOwner = liveOwnerLocked(urlOpenerOwner);
+            disableUrl = urlOpenerOwner != null && (urlOwner == this || urlOwner == null);
+            if (disableUrl) {
                 urlOpenerOwner = null;
             }
-            AppActorCapacitorPlugin currentIdentityTokenProvider = liveOwnerLocked(identityTokenProviderOwner);
-            if (currentIdentityTokenProvider == null || currentIdentityTokenProvider == plugin) {
-                releasedIdentityTokenProvider = currentIdentityTokenProvider == plugin;
+            disableIdentity = liveOwnerLocked(identityTokenProviderOwner) == this;
+            if (disableIdentity) {
                 identityTokenProviderOwner = null;
             }
         }
-        return releasedIdentityTokenProvider;
+        if (names.isEmpty() && !disableUrl && !disableIdentity) {
+            return;
+        }
+        Runnable release = () -> {
+            // Native registrations are process-wide. A new owner may have claimed one since the reset.
+            for (String name : names) {
+                synchronized (PLUGINS) {
+                    if (liveOwnerLocked(ACTION_OWNERS.get(name)) != null) {
+                        continue;
+                    }
+                }
+                executeIgnoringResult("unregister_screen_action", "{\"name\":" + JSONObject.quote(name) + "}");
+            }
+            boolean urlUnowned;
+            boolean identityUnowned;
+            synchronized (PLUGINS) {
+                urlUnowned = liveOwnerLocked(urlOpenerOwner) == null;
+                identityUnowned = liveOwnerLocked(identityTokenProviderOwner) == null;
+            }
+            if (disableUrl && urlUnowned) {
+                executeIgnoringResult("set_url_opener_enabled", "{\"enabled\":false}");
+            }
+            if (disableIdentity && identityUnowned) {
+                executeIgnoringResult("set_identity_token_provider_enabled", "{\"enabled\":false}");
+            }
+        };
+        if (getBridge() != null) {
+            runOnMainThread(release);
+        } else {
+            release.run();
+        }
     }
 
     private static AppActorCapacitorPlugin liveOwnerLocked(WeakReference<AppActorCapacitorPlugin> ref) {
@@ -379,7 +375,8 @@ public class AppActorCapacitorPlugin extends Plugin {
             return;
         }
         String payload = call.getString("payload", "{}");
-        runOnMainThread(() -> dispatch(call, method, payload));
+        long generation = listenerGeneration;
+        runOnMainThread(() -> dispatch(call, method, payload, generation));
     }
 
     @Override
@@ -391,24 +388,21 @@ public class AppActorCapacitorPlugin extends Plugin {
 
     @Override
     public void removeAllListeners() {
-        releaseIdentityTokenProviderIfOwned();
+        releaseCallbacks();
         super.removeAllListeners();
     }
 
     @Override
     @PluginMethod(returnType = PluginMethod.RETURN_PROMISE)
     public void removeAllListeners(PluginCall call) {
-        releaseIdentityTokenProviderIfOwned();
+        releaseCallbacks();
         super.removeAllListeners(call);
     }
 
     @Override
     protected void handleOnDestroy() {
         PLUGINS.remove(this);
-        boolean releasedIdentityTokenProvider = clearOwnership(this);
-        if (releasedIdentityTokenProvider) {
-            disableIdentityTokenProvider();
-        }
+        releaseCallbacks();
         // With no bridge left, hand the slots back, as the React Native SDK does on teardown.
         if (PLUGINS.isEmpty()) {
             if (AppActorPlugin.INSTANCE.getEventListener() == FAN_OUT) {
@@ -422,29 +416,23 @@ public class AppActorCapacitorPlugin extends Plugin {
         super.handleOnDestroy();
     }
 
-    private void releaseIdentityTokenProviderIfOwned() {
-        boolean released;
-        synchronized (PLUGINS) {
-            AppActorCapacitorPlugin current = liveOwnerLocked(identityTokenProviderOwner);
-            if (current == this) {
-                identityTokenProviderOwner = null;
-                released = true;
-            } else {
-                if (current == null) {
-                    identityTokenProviderOwner = null;
-                }
-                released = false;
+    private static void failUiRequest(String eventName, String json) {
+        JSONObject obj = parseJsonObject(json);
+        String callId = obj != null ? trimmedNonBlankString(obj, "call_id") : null;
+        if (callId == null) {
+            return;
+        }
+        try {
+            JSONObject response = new JSONObject().put("call_id", callId);
+            if (EVENT_SCREEN_ACTION_REQUESTED.equals(eventName)) {
+                response.put("action_id", trimmedNonBlankString(obj, "action_id"));
+                response.put("status", "unavailable");
+                executeIgnoringResult("complete_screen_action", response.toString());
+            } else if (EVENT_SCREEN_URL_OPEN_REQUESTED.equals(eventName)) {
+                response.put("opened", false);
+                executeIgnoringResult("complete_url_open", response.toString());
             }
-        }
-        if (released) {
-            disableIdentityTokenProvider();
-        }
-    }
-
-    private static boolean isIdentityTokenProviderUnowned() {
-        synchronized (PLUGINS) {
-            return liveOwnerLocked(identityTokenProviderOwner) == null;
-        }
+        } catch (JSONException ignored) {}
     }
 
     private static void failIdentityTokenRequest(String json, String message) {
@@ -464,6 +452,10 @@ public class AppActorCapacitorPlugin extends Plugin {
         } catch (JSONException ignored) {
             return;
         }
+        executeIgnoringResult("complete_identity_token_request", payload);
+    }
+
+    private static void executeIgnoringResult(String method, String payload) {
         CoroutineContext context = Dispatchers.getMain().plus(JobKt.Job(null));
         Continuation<String> ignore = new Continuation<>() {
             @Override
@@ -475,34 +467,12 @@ public class AppActorCapacitorPlugin extends Plugin {
             public void resumeWith(Object result) {}
         };
         try {
-            AppActorPlugin.INSTANCE.execute("complete_identity_token_request", payload, ignore);
-        } catch (Throwable ignored) {}
-    }
-
-    private void disableIdentityTokenProvider() {
-        Runnable disable = () -> {
-            if (!isIdentityTokenProviderUnowned()) {
-                return;
+            if (UI_METHODS.contains(method)) {
+                AppActorUIPlugin.INSTANCE.execute(method, payload, ignore);
+            } else {
+                AppActorPlugin.INSTANCE.execute(method, payload, ignore);
             }
-            CoroutineContext context = dispatchContext();
-            Continuation<String> ignore = new Continuation<>() {
-                @Override
-                public CoroutineContext getContext() {
-                    return context;
-                }
-
-                @Override
-                public void resumeWith(Object result) {}
-            };
-            try {
-                AppActorPlugin.INSTANCE.execute("set_identity_token_provider_enabled", "{\"enabled\":false}", ignore);
-            } catch (Throwable ignored) {}
-        };
-        if (getBridge() != null) {
-            runOnMainThread(disable);
-        } else {
-            disable.run();
-        }
+        } catch (Exception ignored) {}
     }
 
     private void claimEvents() {
@@ -527,8 +497,8 @@ public class AppActorCapacitorPlugin extends Plugin {
      * request ends in a CancellationException (a Google Play connection timeout does), which would leave the
      * JavaScript promise pending forever; here every outcome settles the call.
      */
-    private void dispatch(PluginCall call, String method, String payload) {
-        OwnershipDecision decision = prepareOwnershipCall(method, payload);
+    private void dispatch(PluginCall call, String method, String payload, long generation) {
+        OwnershipDecision decision = prepareOwnershipCall(method, payload, generation);
         if (decision.shortCircuit) {
             respond(call, SUCCESS_TRUE_ENVELOPE);
             return;
@@ -606,6 +576,10 @@ public class AppActorCapacitorPlugin extends Plugin {
             if (!hasListeners(eventName)) {
                 if (EVENT_IDENTITY_TOKEN_REQUESTED.equals(eventName)) {
                     failIdentityTokenRequest(json, NO_IDENTITY_TOKEN_LISTENER_ERROR);
+                } else if (
+                    EVENT_SCREEN_ACTION_REQUESTED.equals(eventName) || EVENT_SCREEN_URL_OPEN_REQUESTED.equals(eventName)
+                ) {
+                    failUiRequest(eventName, json);
                 }
                 return;
             }

@@ -35,8 +35,6 @@ export const UI_METHOD_NAMES = {
   registerScreenAction: 'register_screen_action',
   unregisterScreenAction: 'unregister_screen_action',
   completeScreenAction: 'complete_screen_action',
-  setPermissionHandlerEnabled: 'set_permission_handler_enabled',
-  completePermissionRequest: 'complete_permission_request',
   setUrlOpenerEnabled: 'set_url_opener_enabled',
   completeUrlOpen: 'complete_url_open',
   recoverPresentation: 'recover_presentation',
@@ -575,11 +573,13 @@ export class AppActorUI {
     } catch {
       return;
     }
-    if (!callId || !name) {
+    if (!callId) {
       return;
     }
-    const handler = this.actionHandlers.get(name);
-    if (!handler) {
+    const ids = { call_id: callId, ...(actionId ? { action_id: actionId } : {}) };
+    const handler = name && this.actionHandlers.get(name);
+    if (!name || !handler) {
+      await execute(UI_METHOD_NAMES.completeScreenAction, { ...ids, status: 'unavailable' }).catch(() => undefined);
       return;
     }
 
@@ -608,8 +608,7 @@ export class AppActorUI {
     }
 
     const responsePayload: JsonObject = {
-      call_id: callId,
-      ...(actionId ? { action_id: actionId } : {}),
+      ...ids,
       status: result.status,
       ...(result.value != null ? { value: String(result.value) } : {}),
       ...(result.message != null ? { message: String(result.message) } : {}),
@@ -628,25 +627,22 @@ export class AppActorUI {
     } catch {
       return;
     }
-    if (!callId || !url) {
+    if (!callId) {
       return;
     }
-    const handler = this.urlOpener;
-    if (!handler) {
-      return;
-    }
-
-    let opened: boolean;
-    try {
-      opened = Boolean(
-        await handler({
-          url,
-          isDeepLink: asBoolean(payload.is_deep_link) === true,
-          screenId,
-        }),
-      );
-    } catch {
-      opened = false;
+    let opened = false;
+    if (url && this.urlOpener) {
+      try {
+        opened = Boolean(
+          await this.urlOpener({
+            url,
+            isDeepLink: asBoolean(payload.is_deep_link) === true,
+            screenId,
+          }),
+        );
+      } catch {
+        opened = false;
+      }
     }
 
     await execute(UI_METHOD_NAMES.completeUrlOpen, {

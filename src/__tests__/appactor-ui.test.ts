@@ -3,6 +3,7 @@ import { URL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import commerce from './fixtures/screen-commerce.json';
 import type { NativeEvent, NativeListener, NativeRegistration } from './support';
 import { deferred, emitNativeEvent as emitSharedNativeEvent, settle, success } from './support';
 import type * as Sdk from '../index';
@@ -87,14 +88,9 @@ describe('AppActorUI Capacitor bridge', () => {
     const { AppActorError } = await loadSdk();
 
     expect(Object.values(UI_METHOD_NAMES).sort()).toEqual([...contract.methods].sort());
-    expect(new Set(Object.values(UI_METHOD_NAMES)).size).toBe(15);
+    expect(new Set(Object.values(UI_METHOD_NAMES)).size).toBe(contract.methods.length);
 
-    const uiEvents = [
-      SDK_EVENTS.screenEvent,
-      SDK_EVENTS.screenActionRequested,
-      SDK_EVENTS.screenPermissionRequested,
-      SDK_EVENTS.screenUrlOpenRequested,
-    ];
+    const uiEvents = [SDK_EVENTS.screenEvent, SDK_EVENTS.screenActionRequested, SDK_EVENTS.screenUrlOpenRequested];
     expect(uiEvents.sort()).toEqual([...contract.events].sort());
 
     const errorMap = {
@@ -402,7 +398,7 @@ describe('AppActorUI Capacitor bridge', () => {
 
     mocks.execute.mockClear();
 
-    // Unknown action name is ignored.
+    // Unknown actions settle immediately, preserving both correlation IDs.
     emitNativeEvent({
       name: 'screen_action_requested',
       json: JSON.stringify({ call_id: 'c_0', action_id: 'a_0', name: 'missing', screen_id: 's_1', params: {} }),
@@ -426,6 +422,7 @@ describe('AppActorUI Capacitor bridge', () => {
 
     expect(urlRequests).toEqual([{ url: 'myapp://settings', isDeepLink: true, screenId: 's_1' }]);
     expect(mocks.execute.mock.calls).toEqual([
+      ['complete_screen_action', JSON.stringify({ call_id: 'c_0', action_id: 'a_0', status: 'unavailable' })],
       [
         'complete_screen_action',
         JSON.stringify({ call_id: 'c_1', action_id: 'a_1', status: 'failed', message: 'action failed' }),
@@ -440,12 +437,50 @@ describe('AppActorUI Capacitor bridge', () => {
       name: 'screen_action_requested',
       json: JSON.stringify({ call_id: 'c_2', action_id: 'a_2', name: 'ok_action', screen_id: 's_1', params: {} }),
     });
+    emitNativeEvent({
+      name: 'screen_url_open_requested',
+      json: JSON.stringify({ call_id: 'u_2', url: 'myapp://settings' }),
+    });
     await settle();
 
     expect(mocks.execute.mock.calls).toEqual([
       ['unregister_screen_action', JSON.stringify({ name: 'ok_action' })],
       ['set_url_opener_enabled', JSON.stringify({ enabled: false })],
+      ['complete_screen_action', JSON.stringify({ call_id: 'c_2', action_id: 'a_2', status: 'unavailable' })],
+      ['complete_url_open', JSON.stringify({ call_id: 'u_2', opened: false })],
     ]);
+  });
+
+  it.each(commerce.purchase)('parses purchase $outcome wire fixture %#', async (wire) => {
+    const { AppActorScreenEvent } = await loadSdk();
+    const event = AppActorScreenEvent.fromJson(wire);
+    expect(event.presentationId).toBe(wire.presentation_id);
+    expect(event.type).toBe('purchase');
+    expect(event.restore).toBeUndefined();
+    expect(event.purchase).toStrictEqual({
+      outcome: wire.outcome,
+      packageKey: wire.package_key,
+      productId: wire.product_id,
+      transactionId: wire.transaction_id,
+      activeEntitlementKeys: wire.active_entitlement_keys,
+      code: wire.code,
+      message: wire.message,
+    });
+  });
+
+  it.each(commerce.restore)('parses restore $outcome wire fixture %#', async (wire) => {
+    const { AppActorScreenEvent } = await loadSdk();
+    const event = AppActorScreenEvent.fromJson(wire);
+    expect(event.presentationId).toBe(wire.presentation_id);
+    expect(event.type).toBe('restore');
+    expect(event.purchase).toBeUndefined();
+    expect(event.restore).toStrictEqual({
+      outcome: wire.outcome,
+      activeEntitlementCount: wire.active_entitlement_count,
+      activeEntitlementKeys: wire.active_entitlement_keys,
+      code: wire.code,
+      message: wire.message,
+    });
   });
 
   it('parses iOS and Android explicit-null purchase and restore event payloads', async () => {
@@ -506,6 +541,7 @@ describe('AppActorUI Capacitor bridge', () => {
       outcome: AppActorScreenRestoreOutcomeType.Success,
       activeEntitlementCount: 2,
       activeEntitlementKeys: null,
+      code: null,
       message: null,
     });
 
@@ -521,6 +557,7 @@ describe('AppActorUI Capacitor bridge', () => {
       outcome: AppActorScreenRestoreOutcomeType.Success,
       activeEntitlementCount: 2,
       activeEntitlementKeys: ['plus', 'pro'],
+      code: null,
       message: null,
     });
   });

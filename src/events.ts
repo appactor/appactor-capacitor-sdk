@@ -15,7 +15,6 @@ export const SDK_EVENTS = {
   identityTokenRequested: 'identity_token_requested',
   screenEvent: 'screen_event',
   screenActionRequested: 'screen_action_requested',
-  screenPermissionRequested: 'screen_permission_requested',
   screenUrlOpenRequested: 'screen_url_open_requested',
 } as const;
 

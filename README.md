@@ -6,27 +6,27 @@ remote config and customer attributes.
 The plugin is a thin bridge. The work is done by the native AppActor SDKs through the same plugin layer the Flutter and
 React Native SDKs use, so every AppActor SDK behaves the same way.
 
-|                      | Version                                                   |
-| -------------------- | --------------------------------------------------------- |
-| Capacitor            | 8 (tested with 8.5.2)                                     |
-| iOS                  | 16+ (StoreKit 2)                                          |
-| Android              | minSdk 26 (Google Play Billing)                           |
-| iOS native layer     | `AppActorPlugin` 0.1.14 (Swift Package Manager)           |
-| Android native layer | `com.appactor.sdk:appactor-plugin` 0.1.13 (Maven Central) |
+|                      | Version                                            |
+| -------------------- | -------------------------------------------------- |
+| Capacitor            | 8 (tested with 8.5.2)                              |
+| iOS                  | 16+ (StoreKit 2)                                   |
+| Android              | minSdk 26 (Google Play Billing)                    |
+| iOS native layer     | `AppActorPlugin` 0.1.16 (Swift Package Manager)    |
+| Android native layer | `com.appactor.sdk:appactor-plugin` 0.1.15 (Gradle) |
 
 Capacitor 9 is still in alpha. This release already has the iOS 16 minimum it needs; support comes once 9 is stable.
 
 ## Installation
 
-If you use `appactor-capacitor`, uninstall it first and update your imports to `@appactor/capacitor`. The [native Android bridge](https://central.sonatype.com/artifact/com.appactor.sdk/appactor-plugin/0.1.13) is available on Maven Central.
+If you use `appactor-capacitor`, uninstall it first and update your imports to `@appactor/capacitor`.
 
 ```sh
-npm install @appactor/capacitor@0.1.9
+npm install @appactor/capacitor@0.1.11
 npx cap sync
 ```
 
 iOS requires a Capacitor project configured for Swift Package Manager (SPM).
-[Package.swift](Package.swift) resolves `AppActorPlugin` 0.1.14 and its `AppActor` dependency directly from GitHub.
+[Package.swift](Package.swift) pins `AppActorPlugin` to 0.1.16 on GitHub.
 For an existing project, switch the iOS target to SPM before running `npx cap sync ios`.
 
 ## Quick start
@@ -78,6 +78,24 @@ if (Capacitor.isNativePlatform()) {
   await AppActor.instance.configure('pk_YOUR_PUBLIC_API_KEY');
 }
 ```
+
+## Native screens
+
+After configuring AppActor, register the action name used by your screen before presenting its placement.
+
+```ts
+import { AppActorUI } from '@appactor/capacitor';
+
+const ui = AppActorUI.instance;
+await ui.configure();
+await ui.registerScreenAction('get_locale', () => ({
+  status: 'completed',
+  value: navigator.language,
+}));
+await ui.presentPlacement('onboarding');
+```
+
+The handler stays registered across presentations. Call `await ui.unregisterScreenAction('get_locale')` when you no longer need it.
 
 ## Offerings
 
