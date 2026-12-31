@@ -27,8 +27,6 @@ public class AppActorCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
         "register_screen_action",
         "unregister_screen_action",
         "complete_screen_action",
-        "set_permission_handler_enabled",
-        "complete_permission_request",
         "set_url_opener_enabled",
         "complete_url_open",
         "recover_presentation"
@@ -50,7 +48,7 @@ public class AppActorCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc override public func removeAllListeners(_ call: CAPPluginCall?) {
-        AppActorEventFanOut.shared.releaseIdentityTokenProvider(ownerId: ObjectIdentifier(self))
+        AppActorEventFanOut.shared.releaseCallbacks(ownerId: ObjectIdentifier(self))
         if let call {
             super.removeAllListeners(call)
         } else {
@@ -59,7 +57,7 @@ public class AppActorCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     deinit {
-        AppActorEventFanOut.shared.releaseIfUnused(deallocatingId: ObjectIdentifier(self))
+        AppActorEventFanOut.shared.releaseCallbacks(ownerId: ObjectIdentifier(self), tearingDown: true)
     }
 
     /// Runs one SDK method. Resolves with `{ response }`, the dispatcher's JSON envelope
@@ -136,20 +134,8 @@ public class AppActorCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
             data["receivedAt"] = (Date().timeIntervalSince1970 * 1000).rounded()
         }
         onBridgeQueue { [weak self] in
-            guard let self else {
-                if eventName == Self.identityTokenRequestedEvent {
-                    AppActorEventFanOut.shared.failIdentityTokenRequest(
-                        json: json,
-                        message: Self.noIdentityTokenListenerError
-                    )
-                }
-                return
-            }
-            if eventName == Self.identityTokenRequestedEvent && !self.hasListeners(eventName) {
-                AppActorEventFanOut.shared.failIdentityTokenRequest(
-                    json: json,
-                    message: Self.noIdentityTokenListenerError
-                )
+            guard let self, isPurchaseIntent || self.hasListeners(eventName) else {
+                AppActorEventFanOut.shared.failUndeliveredRequest(eventName, json: json)
                 return
             }
             self.notifyListeners(eventName, data: data, retainUntilConsumed: isPurchaseIntent)
@@ -169,7 +155,6 @@ public class AppActorCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
 
 enum CallbackOwnershipUpdate {
     case action(String)
-    case permission
     case urlOpener
     case identityTokenProvider
 }
@@ -189,11 +174,20 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
 
     private let lock = NSLock()
     private let plugins = NSHashTable<AppActorCapacitorPlugin>.weakObjects()
-    private let actionOwners = NSMapTable<NSString, AppActorCapacitorPlugin>.strongToWeakObjects()
-    private weak var permissionOwner: AppActorCapacitorPlugin?
-    private weak var urlOpenerOwner: AppActorCapacitorPlugin?
-    private weak var identityTokenProviderOwner: AppActorCapacitorPlugin?
-    private var identityTokenProviderOwnerId: ObjectIdentifier?
+    // Weak references may already be nil in deinit. Keep the ID to release only this bridge's registrations.
+    private struct CallbackOwner {
+        weak var plugin: AppActorCapacitorPlugin?
+        let id: ObjectIdentifier
+
+        init(_ plugin: AppActorCapacitorPlugin) {
+            self.plugin = plugin
+            id = ObjectIdentifier(plugin)
+        }
+    }
+
+    private var actionOwners: [String: CallbackOwner] = [:]
+    private var urlOpenerOwner: CallbackOwner?
+    private var identityTokenProviderOwner: CallbackOwner?
     var identityTokenFailureHandler: ((String, String) -> Void)?
 
     var livePlugins: [AppActorCapacitorPlugin] {
@@ -231,7 +225,7 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
                 return .forward(nil)
             }
             lock.lock()
-            actionOwners.setObject(plugin, forKey: name as NSString)
+            actionOwners[name] = CallbackOwner(plugin)
             lock.unlock()
             return .forward(.action(name))
 
@@ -241,31 +235,11 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
                 return .forward(nil)
             }
             lock.lock()
-            let key = name as NSString
-            if let owner = actionOwners.object(forKey: key), owner !== plugin {
+            if let owner = actionOwners[name]?.plugin, owner !== plugin {
                 lock.unlock()
                 return .shortCircuit(Self.successTrueEnvelope)
             }
-            actionOwners.removeObject(forKey: key)
-            lock.unlock()
-            return .forward(nil)
-
-        case "set_permission_handler_enabled":
-            guard let object = Self.parseJsonObject(payload),
-                  let enabled = Self.strictBool(object["enabled"]) else {
-                return .forward(nil)
-            }
-            lock.lock()
-            if enabled {
-                permissionOwner = plugin
-                lock.unlock()
-                return .forward(.permission)
-            }
-            if let owner = permissionOwner, owner !== plugin {
-                lock.unlock()
-                return .shortCircuit(Self.successTrueEnvelope)
-            }
-            permissionOwner = nil
+            actionOwners.removeValue(forKey: name)
             lock.unlock()
             return .forward(nil)
 
@@ -276,11 +250,11 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
             }
             lock.lock()
             if enabled {
-                urlOpenerOwner = plugin
+                urlOpenerOwner = CallbackOwner(plugin)
                 lock.unlock()
                 return .forward(.urlOpener)
             }
-            if let owner = urlOpenerOwner, owner !== plugin {
+            if let owner = urlOpenerOwner?.plugin, owner !== plugin {
                 lock.unlock()
                 return .shortCircuit(Self.successTrueEnvelope)
             }
@@ -295,17 +269,15 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
             }
             lock.lock()
             if enabled {
-                identityTokenProviderOwner = plugin
-                identityTokenProviderOwnerId = ObjectIdentifier(plugin)
+                identityTokenProviderOwner = CallbackOwner(plugin)
                 lock.unlock()
                 return .forward(.identityTokenProvider)
             }
-            if let owner = identityTokenProviderOwner, owner !== plugin {
+            if let owner = identityTokenProviderOwner?.plugin, owner !== plugin {
                 lock.unlock()
                 return .shortCircuit(Self.successTrueEnvelope)
             }
             identityTokenProviderOwner = nil
-            identityTokenProviderOwnerId = nil
             lock.unlock()
             return .forward(nil)
 
@@ -320,59 +292,53 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
         defer { lock.unlock() }
         switch update {
         case let .action(name):
-            let key = name as NSString
-            if actionOwners.object(forKey: key) === plugin {
-                actionOwners.removeObject(forKey: key)
-            }
-        case .permission:
-            if permissionOwner === plugin {
-                permissionOwner = nil
+            if actionOwners[name]?.plugin === plugin {
+                actionOwners.removeValue(forKey: name)
             }
         case .urlOpener:
-            if urlOpenerOwner === plugin {
+            if urlOpenerOwner?.plugin === plugin {
                 urlOpenerOwner = nil
             }
         case .identityTokenProvider:
-            if identityTokenProviderOwner === plugin {
+            if identityTokenProviderOwner?.plugin === plugin {
                 identityTokenProviderOwner = nil
-                identityTokenProviderOwnerId = nil
             }
         }
     }
 
-    func releaseIdentityTokenProvider(ownerId: ObjectIdentifier) {
+    func releaseCallbacks(ownerId: ObjectIdentifier, tearingDown: Bool = false) {
         lock.lock()
-        let shouldDisable = clearIdentityTokenProviderOwnerLocked(ifMatching: ownerId)
+        let names = actionOwners.compactMap { $0.value.id == ownerId ? $0.key : nil }
+        for name in names {
+            actionOwners.removeValue(forKey: name)
+        }
+        let disableURL = urlOpenerOwner?.id == ownerId
+        if disableURL { urlOpenerOwner = nil }
+        let disableIdentity = identityTokenProviderOwner?.id == ownerId
+        if disableIdentity { identityTokenProviderOwner = nil }
         lock.unlock()
-        guard shouldDisable else { return }
+
+        guard tearingDown || !names.isEmpty || disableURL || disableIdentity else { return }
         Task { @MainActor in
-            if self.isIdentityTokenProviderUnowned() {
+            // A different bridge or the reloaded page may have claimed a handler in the meantime.
+            for name in names {
+                guard self.lock.withLock({ self.actionOwners[name] == nil }),
+                      let payload = Self.encodeObject(["name": name]) else { continue }
+                _ = await AppActorUIPlugin.shared.execute(method: "unregister_screen_action", withJson: payload)
+            }
+            if disableURL && self.lock.withLock({ self.urlOpenerOwner == nil }) {
+                _ = await AppActorUIPlugin.shared.execute(
+                    method: "set_url_opener_enabled",
+                    withJson: #"{"enabled":false}"#
+                )
+            }
+            if disableIdentity && self.lock.withLock({ self.identityTokenProviderOwner == nil }) {
                 _ = await AppActorPlugin.shared.execute(
                     method: "set_identity_token_provider_enabled",
                     withJson: #"{"enabled":false}"#
                 )
             }
-        }
-    }
-
-    /// Hands the delegates back once no bridge is left, as the React Native SDK does on teardown,
-    /// so another AppActor host in the process gets its events again.
-    func releaseIfUnused(deallocatingId: ObjectIdentifier? = nil) {
-        var shouldDisableIdentityTokenProvider = false
-        lock.lock()
-        pruneDeadActionOwnersLocked()
-        if let deallocatingId {
-            shouldDisableIdentityTokenProvider = clearIdentityTokenProviderOwnerLocked(ifMatching: deallocatingId)
-        }
-        lock.unlock()
-        Task { @MainActor in
-            if shouldDisableIdentityTokenProvider && self.isIdentityTokenProviderUnowned() {
-                _ = await AppActorPlugin.shared.execute(
-                    method: "set_identity_token_provider_enabled",
-                    withJson: #"{"enabled":false}"#
-                )
-            }
-            guard self.livePlugins.isEmpty else { return }
+            guard tearingDown, self.livePlugins.isEmpty else { return }
             if AppActorPlugin.shared.delegate === self {
                 AppActorPlugin.shared.delegate = nil
                 AppActorPlugin.shared.stopEventListening()
@@ -383,11 +349,29 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
         }
     }
 
-    private func clearIdentityTokenProviderOwnerLocked(ifMatching id: ObjectIdentifier) -> Bool {
-        guard identityTokenProviderOwnerId == id else { return false }
-        identityTokenProviderOwner = nil
-        identityTokenProviderOwnerId = nil
-        return true
+    func failUndeliveredRequest(_ eventName: String, json: String) {
+        if eventName == AppActorCapacitorPlugin.identityTokenRequestedEvent {
+            failIdentityTokenRequest(json: json, message: AppActorCapacitorPlugin.noIdentityTokenListenerError)
+            return
+        }
+        guard eventName == "screen_action_requested" || eventName == "screen_url_open_requested",
+              let object = Self.parseJsonObject(json),
+              let callId = Self.trimmedNonBlankString(object["call_id"]) else { return }
+
+        let method: String
+        var response: [String: Any] = ["call_id": callId]
+        if eventName == "screen_action_requested" {
+            method = "complete_screen_action"
+            response["action_id"] = Self.trimmedNonBlankString(object["action_id"])
+            response["status"] = "unavailable"
+        } else {
+            method = "complete_url_open"
+            response["opened"] = false
+        }
+        guard let payload = Self.encodeObject(response) else { return }
+        Task { @MainActor in
+            _ = await AppActorUIPlugin.shared.execute(method: method, withJson: payload)
+        }
     }
 
     func failIdentityTokenRequest(json: String, message: String) {
@@ -399,29 +383,12 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
             identityTokenFailureHandler(callId, message)
             return
         }
-        guard let data = try? JSONSerialization.data(
-            withJSONObject: ["call_id": callId, "error": message]
-        ), let payload = String(data: data, encoding: .utf8) else {
-            return
-        }
+        guard let payload = Self.encodeObject(["call_id": callId, "error": message]) else { return }
         Task { @MainActor in
             _ = await AppActorPlugin.shared.execute(
                 method: "complete_identity_token_request",
                 withJson: payload
             )
-        }
-    }
-
-    private func isIdentityTokenProviderUnowned() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return identityTokenProviderOwner == nil && identityTokenProviderOwnerId == nil
-    }
-
-    private func pruneDeadActionOwnersLocked() {
-        let keys = actionOwners.keyEnumerator().allObjects.compactMap { $0 as? NSString }
-        for key in keys where actionOwners.object(forKey: key) == nil {
-            actionOwners.removeObject(forKey: key)
         }
     }
 
@@ -436,7 +403,7 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
     func appActorPlugin(_ plugin: AppActorPlugin, didReceiveEvent eventName: String, withJson jsonString: String) {
         if eventName == AppActorCapacitorPlugin.identityTokenRequestedEvent {
             lock.lock()
-            let target = identityTokenProviderOwner
+            let target = identityTokenProviderOwner?.plugin
             lock.unlock()
             guard let target else {
                 failIdentityTokenRequest(
@@ -454,31 +421,29 @@ final class AppActorEventFanOut: NSObject, AppActorPluginDelegate, AppActorUIPlu
     }
 
     func appActorUIPlugin(_ plugin: AppActorUIPlugin, didReceiveEvent eventName: String, withJson jsonString: String) {
+        let target: AppActorCapacitorPlugin?
         switch eventName {
         case "screen_action_requested":
-            guard let object = Self.parseJsonObject(jsonString),
-                  let name = Self.trimmedNonBlankString(object["name"]) else {
-                return
-            }
-            lock.lock()
-            let target = actionOwners.object(forKey: name as NSString)
-            lock.unlock()
-            target?.forward(eventName, json: jsonString)
-        case "screen_permission_requested":
-            lock.lock()
-            let target = permissionOwner
-            lock.unlock()
-            target?.forward(eventName, json: jsonString)
+            let name = Self.trimmedNonBlankString(Self.parseJsonObject(jsonString)?["name"])
+            target = lock.withLock { name.flatMap { actionOwners[$0]?.plugin } }
         case "screen_url_open_requested":
-            lock.lock()
-            let target = urlOpenerOwner
-            lock.unlock()
-            target?.forward(eventName, json: jsonString)
+            target = lock.withLock { urlOpenerOwner?.plugin }
         default:
             for target in livePlugins {
                 target.forward(eventName, json: jsonString)
             }
+            return
         }
+        guard let target else {
+            failUndeliveredRequest(eventName, json: jsonString)
+            return
+        }
+        target.forward(eventName, json: jsonString)
+    }
+
+    private static func encodeObject(_ object: [String: Any]) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func parseJsonObject(_ json: String) -> [String: Any]? {
