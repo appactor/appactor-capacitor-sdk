@@ -11,7 +11,7 @@ React Native SDKs use, so every AppActor SDK behaves the same way.
 | Capacitor            | 8 (tested with 8.5.2)                              |
 | iOS                  | 16+ (StoreKit 2)                                   |
 | Android              | minSdk 26 (Google Play Billing)                    |
-| iOS native layer     | `AppActorPlugin` 0.1.20 (Swift Package Manager)    |
+| iOS native layer     | `AppActorPlugin` 0.1.21 (Swift Package Manager)    |
 | Android native layer | `com.appactor.sdk:appactor-plugin` 0.1.19 (Gradle) |
 
 Capacitor 9 is still in alpha. This release already has the iOS 16 minimum it needs; support comes once 9 is stable.
@@ -26,7 +26,7 @@ npx cap sync
 ```
 
 iOS requires a Capacitor project configured for Swift Package Manager (SPM).
-[Package.swift](Package.swift) pins `AppActorPlugin` to 0.1.20 on GitHub.
+[Package.swift](Package.swift) pins `AppActorPlugin` to 0.1.21 on GitHub.
 For an existing project, switch the iOS target to SPM before running `npx cap sync ios`.
 
 ## Quick start
